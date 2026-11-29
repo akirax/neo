@@ -77,13 +77,15 @@ echo "Building AppImage for $head"
 rm -f dist/*.AppImage
 npx electron-builder --linux AppImage --x64 --publish never \
   || fail "The AppImage build failed. Your installed NEO is unchanged."
-built=$(ls dist/*.AppImage 2>/dev/null | head -1)
-[ -n "$built" ] || fail "The build finished but produced no AppImage."
+images=(dist/*.AppImage)
+built=${images[0]}
+[ -f "$built" ] || fail "The build finished but produced no AppImage."
 
 # mv, not cp, over the live file: a running NEO keeps its old inode
 [ -f "$APPIMAGE" ] && cp -f "$APPIMAGE" "$APPIMAGE.old"
-cp "$built" "$APPIMAGE.new" && chmod +x "$APPIMAGE.new" && mv -f "$APPIMAGE.new" "$APPIMAGE" \
-  || fail "Couldn't install the new AppImage."
+if ! { cp "$built" "$APPIMAGE.new" && chmod +x "$APPIMAGE.new" && mv -f "$APPIMAGE.new" "$APPIMAGE"; }; then
+  fail "Couldn't install the new AppImage."
+fi
 echo "$head" > "$BUILT"
 version=$(node -p "require('./package.json').version")
 echo "Installed $(basename "$built") as $APPIMAGE"
