@@ -1,3 +1,79 @@
+# NEO for Linux (Omarchy): a fork
+
+This is a fork of [hughhowey/neo](https://github.com/hughhowey/neo). It is the same NEO, with two additions:
+
+1. **It starts on Wayland.** On Omarchy (Hyprland), upstream NEO crashed at launch with "GPU process isn't usable". This fork starts Electron with `--ozone-platform=wayland`.
+2. **It keeps itself current with upstream.** A small updater on the machine that runs this fork merges Hugh's new commits each day, rebuilds the AppImage, and installs it.
+
+Everything else is upstream's NEO, unchanged. Books are the same plain files in `~/Documents/NEO Library`, so a library works with this fork, upstream NEO, and NEO Pocket alike.
+
+### What the fork changes in the code
+
+| Change | Where |
+|---|---|
+| `npm run start:linux` runs `electron . --ozone-platform=wayland` | `package.json`, `scripts` |
+| The AppImage's desktop entry passes `--ozone-platform=wayland` | `package.json`, `build.linux.executableArgs` |
+| Two end-to-end tests no longer fail at random on GitHub's macOS runners (offered upstream as [#593](https://github.com/hughhowey/neo/pull/593)) | `scripts/caret.e2e.js`, `scripts/litrpg.e2e.js` |
+
+The flag is only in the desktop entry. If you run the AppImage file directly, add it yourself:
+
+```
+./NEO.AppImage --ozone-platform=wayland
+```
+
+### Running and building it
+
+This fork doesn't publish desktop installers: its Releases page, linked under Download below, holds only a NEO Pocket build. Upstream's installers are on [hughhowey/neo's Releases page](https://github.com/hughhowey/neo/releases), and their AppImage doesn't have the Wayland flag. Build this fork from source instead:
+
+```
+git clone https://github.com/akirax/neo.git ~/Projects/neo
+cd ~/Projects/neo
+npm install
+npm run start:linux                                          # run from source
+npx electron-builder --linux AppImage --x64 --publish never  # build dist/NEO-*.AppImage
+```
+
+### The automatic updater
+
+The updater runs on the computer, not on GitHub. Its files live outside this repository:
+
+| File | What it is |
+|---|---|
+| `~/.local/bin/neo-update` | The update script |
+| `~/.config/systemd/user/neo-update.service` | Runs the script once (at low priority) |
+| `~/.config/systemd/user/neo-update.timer` | Starts it once a day, at a random time between midnight and 12:30 a.m. If you weren't logged in then, it runs the next time you log in |
+| `~/.local/bin/neo-update-on-wake` and `~/.config/systemd/user/neo-update-wake.service` | Start it again every time the computer wakes from sleep |
+| `~/.local/share/applications/neo.desktop` | The app launcher entry: runs `~/Applications/NEO.AppImage --ozone-platform=wayland` |
+
+Each run does this, in order:
+
+1. **Checks the clone.** The clone must be at `~/Projects/neo`, on `main`, with no uncommitted changes. If it isn't, the script stops and changes nothing.
+2. **Waits for the network.** It waits up to 3 minutes for github.com, since Wi-Fi may not be back right after a wake. Still offline, it skips the run quietly; the next run catches up.
+3. **Fetches upstream.** It fetches `main` from `https://github.com/hughhowey/neo.git` into `origin/main`.
+4. **Merges.** It merges any new upstream commits into `main`. If they conflict with the fork's changes, it aborts the merge, leaves `main` as it was, and asks you to merge by hand (`git merge origin/main`).
+5. **Refreshes dependencies.** Only if `package.json` or `package-lock.json` changed, it runs `npm ci` and downloads Electron.
+6. **Builds.** If `main` is a different commit from the last successful build, it builds the x64 AppImage. Otherwise it stops here.
+7. **Installs.** It copies the current app to `~/Applications/NEO.AppImage.old`, then moves the new build into place as `~/Applications/NEO.AppImage`. A NEO that's open keeps running the old copy until you restart it.
+8. **Pushes.** It pushes `main` to this fork (`akirax/neo`) over SSH.
+9. **Says so.** A desktop notification names the new version and up to five of the new commits, and reminds you to restart NEO.
+
+If any step fails, a critical notification says which one, and it shows even under Do Not Disturb. A failed build leaves the installed NEO as it was. A failed push is only mentioned in the success notification, with the command to push by hand.
+
+The last run's full output is in `~/.local/state/neo-update/last-run.log`. The commit that was last built is in `~/.local/state/neo-update/built-commit`.
+
+Useful commands:
+
+```
+systemctl --user start neo-update.service        # update now
+systemctl --user list-timers neo-update.timer    # when it runs next
+cat ~/.local/state/neo-update/last-run.log       # what the last run did
+mv ~/Applications/NEO.AppImage.old ~/Applications/NEO.AppImage   # go back to the previous build
+```
+
+The rest of this README is upstream's, unchanged.
+
+---
+
 # NEO
 
 **A distraction-free word processor for authors, by a wannabe author.**
