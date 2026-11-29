@@ -1,0 +1,7 @@
+[Unit]
+Description=Merge hughhowey/neo into the NEO fork and rebuild the AppImage
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/neo-update
+Nice=10

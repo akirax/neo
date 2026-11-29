@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Starts neo-update.service each time the computer resumes from sleep.
+# logind broadcasts PrepareForSleep(true) before sleeping and
+# PrepareForSleep(false) after waking; only the wake matters here.
+# Run by neo-update-wake.service (systemd --user).
+
+stdbuf -oL gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 |
+  while read -r line; do
+    case $line in
+      *PrepareForSleep*false*)
+        echo "Woke from sleep; starting neo-update"
+        systemctl --user start --no-block neo-update.service
+        ;;
+    esac
+  done

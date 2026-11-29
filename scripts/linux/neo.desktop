@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NEO
+Comment=A word processor for authors. Distraction-free by default.
+Exec=@APPIMAGE@ --ozone-platform=wayland %U
+Icon=@ICON@
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=writing;writer;novel;book;author;manuscript;wordprocessor;
+StartupWMClass=NEO

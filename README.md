@@ -13,6 +13,7 @@ Everything else is upstream's NEO, unchanged. Books are the same plain files in 
 |---|---|
 | `npm run start:linux` runs `electron . --ozone-platform=wayland` | `package.json`, `scripts` |
 | The AppImage's desktop entry passes `--ozone-platform=wayland` | `package.json`, `build.linux.executableArgs` |
+| The automatic updater and its installer (see below). Not packaged into the app | `scripts/linux/` |
 | Two end-to-end tests no longer fail at random on GitHub's macOS runners (offered upstream as [#593](https://github.com/hughhowey/neo/pull/593)) | `scripts/caret.e2e.js`, `scripts/litrpg.e2e.js` |
 
 The flag is only in the desktop entry. If you run the AppImage file directly, add it yourself:
@@ -35,19 +36,29 @@ npx electron-builder --linux AppImage --x64 --publish never  # build dist/NEO-*.
 
 ### The automatic updater
 
-The updater runs on the computer, not on GitHub. Its files live outside this repository:
+The updater runs on your computer, not on GitHub. Its files are in [`scripts/linux/`](scripts/linux/), and `scripts/linux/install.sh` puts each one in place:
 
-| File | What it is |
-|---|---|
-| `~/.local/bin/neo-update` | The update script |
-| `~/.config/systemd/user/neo-update.service` | Runs the script once (at low priority) |
-| `~/.config/systemd/user/neo-update.timer` | Starts it once a day, at a random time between midnight and 12:30 a.m. If you weren't logged in then, it runs the next time you log in |
-| `~/.local/bin/neo-update-on-wake` and `~/.config/systemd/user/neo-update-wake.service` | Start it again every time the computer wakes from sleep |
-| `~/.local/share/applications/neo.desktop` | The app launcher entry: runs `~/Applications/NEO.AppImage --ozone-platform=wayland` |
+| File in `scripts/linux/` | Installed as | What it is |
+|---|---|---|
+| `neo-update` | `~/.local/bin/neo-update` | The update script |
+| `neo-update.service` | `~/.config/systemd/user/` | Runs the script once (at low priority) |
+| `neo-update.timer` | `~/.config/systemd/user/` | Starts it once a day, at a random time between midnight and 12:30 a.m. If you weren't logged in then, it runs the next time you log in |
+| `neo-update-on-wake`, `neo-update-wake.service` | `~/.local/bin/`, `~/.config/systemd/user/` | Start it again every time the computer wakes from sleep |
+| `neo.desktop` | `~/.local/share/applications/neo.desktop` | The app launcher entry: runs `~/Applications/NEO.AppImage --ozone-platform=wayland`, with `build/icon.png` as `~/.local/share/icons/neo.png` |
+
+To install it:
+
+1. Clone this fork, ideally to `~/Projects/neo`. If the clone is somewhere else, the installer points the updater there.
+2. Add your fork as a remote named `fork`, using SSH, for example `git remote add fork git@github.com:<you>/neo.git`. The updater pushes `main` there after each build.
+3. Run `npm install`.
+4. Run `scripts/linux/install.sh`. It warns if a tool the updater needs is missing (git, node, npm, notify-send, gdbus, stdbuf), then turns on the timer and the wake watcher.
+5. Build and install the first AppImage with `systemctl --user start neo-update.service`.
+
+The copies in `scripts/linux/` are the ones to edit: run `install.sh` again afterwards, since it replaces the installed copies.
 
 Each run does this, in order:
 
-1. **Checks the clone.** The clone must be at `~/Projects/neo`, on `main`, with no uncommitted changes. If it isn't, the script stops and changes nothing.
+1. **Checks the clone.** The clone it was installed from must be on `main`, with no uncommitted changes. If it isn't, the script stops and changes nothing.
 2. **Waits for the network.** It waits up to 3 minutes for github.com, since Wi-Fi may not be back right after a wake. Still offline, it skips the run quietly; the next run catches up.
 3. **Fetches upstream.** It fetches `main` from `https://github.com/hughhowey/neo.git` into `origin/main`.
 4. **Merges.** It merges any new upstream commits into `main`. If they conflict with the fork's changes, it aborts the merge, leaves `main` as it was, and asks you to merge by hand (`git merge origin/main`).
@@ -68,6 +79,14 @@ systemctl --user start neo-update.service        # update now
 systemctl --user list-timers neo-update.timer    # when it runs next
 cat ~/.local/state/neo-update/last-run.log       # what the last run did
 mv ~/Applications/NEO.AppImage.old ~/Applications/NEO.AppImage   # go back to the previous build
+```
+
+To remove the updater (NEO and your books stay):
+
+```
+systemctl --user disable --now neo-update.timer neo-update-wake.service
+rm ~/.local/bin/neo-update ~/.local/bin/neo-update-on-wake ~/.config/systemd/user/neo-update*
+systemctl --user daemon-reload
 ```
 
 The rest of this README is upstream's, unchanged.

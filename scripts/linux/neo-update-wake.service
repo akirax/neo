@@ -1,0 +1,10 @@
+[Unit]
+Description=Run neo-update whenever the computer wakes from sleep
+
+[Service]
+ExecStart=%h/.local/bin/neo-update-on-wake
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

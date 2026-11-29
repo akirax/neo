@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Keeps the akirax/neo fork current with hughhowey/neo and reinstalls the AppImage.
+#
+#   1. fetch hughhowey/neo main (HTTPS, no auth) into origin/main
+#   2. merge it into local main; on conflict, abort and notify
+#   3. if main differs from the last successful build: rebuild the x64
+#      AppImage, swap it into ~/Applications (old copy kept as .old),
+#      push main to the fork, and notify
+#
+# Run by neo-update.timer (systemd --user). Log of the last run:
+#   ~/.local/state/neo-update/last-run.log
+
+set -uo pipefail
+
+REPO="$HOME/Projects/neo"
+APPIMAGE="$HOME/Applications/NEO.AppImage"
+UPSTREAM_URL="https://github.com/hughhowey/neo.git"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/neo-update"
+LOG="$STATE_DIR/last-run.log"
+BUILT="$STATE_DIR/built-commit"
+
+mkdir -p "$STATE_DIR"
+exec >"$LOG" 2>&1
+echo "neo-update $(date -Is)"
+
+notify() { notify-send -a NEO -i "$HOME/.local/share/icons/neo.png" "$@" || true; }
+fail() {
+  echo "ERROR: $1"
+  # no -a: Omarchy lets critical alerts through Do Not Disturb only when the
+  # app name is notify-send's default
+  notify-send -u critical -i "$HOME/.local/share/icons/neo.png" "NEO update failed" "$1
+Log: $LOG" || true
+  exit 1
+}
+
+cd "$REPO" || fail "Repo not found at $REPO."
+[ "$(git branch --show-current)" = main ] || fail "$REPO isn't on main, so nothing was merged."
+[ -z "$(git status --porcelain)" ] || fail "$REPO has uncommitted changes, so nothing was merged."
+
+# Right after boot or wake, Wi-Fi may not be back yet. Being offline isn't
+# worth an alert; the next run will catch up.
+for _ in $(seq 36); do getent hosts github.com >/dev/null && break; sleep 5; done
+if ! getent hosts github.com >/dev/null; then
+  echo "No network after 3 minutes; skipping this run."
+  exit 0
+fi
+
+git fetch --quiet "$UPSTREAM_URL" +main:refs/remotes/origin/main || fail "Couldn't fetch hughhowey/neo."
+
+summary=""
+new=$(git rev-list --count HEAD..origin/main)
+if [ "$new" -gt 0 ]; then
+  summary=$(git log --oneline --no-decorate HEAD..origin/main | head -5)
+  echo "Merging $new upstream commit(s):"; echo "$summary"
+  deps_changed=no
+  git diff --quiet HEAD origin/main -- package.json package-lock.json || deps_changed=yes
+
+  if ! git merge --no-edit origin/main; then
+    git merge --abort
+    fail "hughhowey/neo has changes that conflict with your fork. Merge them by hand: cd $REPO && git merge origin/main"
+  fi
+
+  if [ "$deps_changed" = yes ]; then
+    npm ci --no-audit --no-fund || fail "npm ci failed after merging."
+    # npm skips Electron's own download step (see allowScripts in package.json)
+    node node_modules/electron/install.js || fail "Couldn't download Electron."
+  fi
+fi
+
+head=$(git rev-parse HEAD)
+if [ "$head" = "$(cat "$BUILT" 2>/dev/null)" ]; then
+  echo "Up to date at $head; nothing to build."
+  exit 0
+fi
+
+echo "Building AppImage for $head"
+rm -f dist/*.AppImage
+npx electron-builder --linux AppImage --x64 --publish never \
+  || fail "The AppImage build failed. Your installed NEO is unchanged."
+built=$(ls dist/*.AppImage 2>/dev/null | head -1)
+[ -n "$built" ] || fail "The build finished but produced no AppImage."
+
+# mv, not cp, over the live file: a running NEO keeps its old inode
+[ -f "$APPIMAGE" ] && cp -f "$APPIMAGE" "$APPIMAGE.old"
+cp "$built" "$APPIMAGE.new" && chmod +x "$APPIMAGE.new" && mv -f "$APPIMAGE.new" "$APPIMAGE" \
+  || fail "Couldn't install the new AppImage."
+echo "$head" > "$BUILT"
+version=$(node -p "require('./package.json').version")
+echo "Installed $(basename "$built") as $APPIMAGE"
+
+# SSH, not gh's HTTPS login: gh's token can't push upstream changes to
+# .github/workflows/ (needs the workflow scope)
+push_note=""
+if git push --quiet fork main; then :
+else
+  push_note="
+Couldn't push to akirax/neo; run: git push fork main"
+fi
+
+[ -n "$summary" ] || summary="Rebuilt from your fork's main."
+notify "NEO updated to $version" "$summary
+Restart NEO to use it.$push_note"
+echo "Done."
